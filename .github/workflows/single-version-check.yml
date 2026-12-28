@@ -4,6 +4,9 @@ name: single-version-check
 # 40-character commit SHA (docs/design/single-version-rollout.md §3.3).
 # The check is inlined here (no reusable-workflow `uses:` job) so the repository
 # keeps its workflow policy. Reporting mode: non-blocking, not a required check.
+# Cargo.toml has path dependencies ../tenferro-rs/*, so the sibling is populated
+# at the revision matching Cargo.lock's transitive git dependencies before the
+# offline check runs.
 on:
   pull_request:
   push:
@@ -55,6 +58,22 @@ jobs:
         uses: dtolnay/rust-toolchain@master
         with:
           toolchain: stable
+
+      - name: Checkout pinned tenferro-rs sibling
+        env:
+          TENFERRO_RS_REV: c9a1a28b07b828c002c78a174bbda5a197c88717
+        run: |
+          set -euo pipefail
+          dest="$(dirname "${GITHUB_WORKSPACE}")/tenferro-rs"
+          git init -q "${dest}"
+          git -C "${dest}" remote add origin https://github.com/tensor4all/tenferro-rs.git
+          git -C "${dest}" fetch --depth 1 origin "${TENFERRO_RS_REV}"
+          git -C "${dest}" checkout -q --detach FETCH_HEAD
+          actual="$(git -C "${dest}" rev-parse HEAD)"
+          if [ "${actual}" != "${TENFERRO_RS_REV}" ]; then
+            echo "::error::expected tenferro-rs SHA ${TENFERRO_RS_REV}, got ${actual}" >&2
+            exit 1
+          fi
 
       - name: Run offline single-version check
         id: check
